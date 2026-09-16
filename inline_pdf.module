@@ -1,0 +1,24 @@
+<?php
+
+/**
+ * @file
+ * Inline PDF — инлайн-просмотрщик PDF без iframe.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Implements hook_theme().
+ */
+function inline_pdf_theme(): array {
+  return [
+    'inline_pdf' => [
+      'variables' => [
+        'url' => '',
+        'label' => '',
+        // Карта подписей кнопок; пустая — используются дефолты из JS.
+        'labels' => [],
+      ],
+    ],
+  ];
+}

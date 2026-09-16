@@ -1,0 +1,23 @@
+{#
+/**
+ * @file
+ * Инлайн-просмотрщик PDF.
+ *
+ * Available variables:
+ * - url: URL PDF-файла.
+ * - label: подпись над просмотрщиком (может быть пустой).
+ * - labels: карта подписей кнопок (prev, next, zoomOut, zoomIn, fit, rotate,
+ *   full, toolbar, error, download) — переопределяет дефолты в JS. Нужна на
+ *   сайтах без модуля locale, где t() не переводит.
+ *
+ * JS (Drupal.behaviors.inlinePdf) находит .inline-pdf[data-pdf-url], строит
+ * тулбар и рендерит страницы. Без JS остаётся ссылка на файл.
+ */
+#}
+<div class="inline-pdf" data-pdf-url="{{ url }}"{% if labels %} data-labels="{{ labels|json_encode }}"{% endif %}>
+  {% if label %}<div class="inline-pdf__label">{{ label }}</div>{% endif %}
+  <div class="inline-pdf__loading">
+    <noscript>{{ 'JavaScript is required to read the document inline.'|t }}</noscript>
+    <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ 'Download PDF'|t }}</a>
+  </div>
+</div>

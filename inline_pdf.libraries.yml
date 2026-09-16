@@ -1,0 +1,21 @@
+# viewer: постраничный рендер PDF (canvas + textLayer) с тулбаром.
+#
+# pdf.js / pdf.worker.js НЕ объявлены как library-js: их грузит сам behavior
+# через dynamic import() относительно import.meta.url, поэтому модуль работает
+# из любого каталога (modules/custom, modules/contrib, profile) без настроек.
+#
+# Расширение .js (а не .mjs) намеренно: часть nginx-сборок отдаёт .mjs как
+# application/octet-stream, и браузер отклоняет ES-module по strict MIME.
+# Содержимое — легаси-ES-module-бандлы PDF.js 4.10.38 (переименованы из .mjs).
+viewer:
+  version: 1.0.1
+  css:
+    component:
+      css/inline-pdf.css: {}
+  js:
+    js/inline-pdf.js:
+      attributes:
+        type: module
+  dependencies:
+    - core/drupal
+    - core/once
