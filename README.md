@@ -46,8 +46,8 @@ $build['doc'] = [
 
 Дефолты английские и проходят через `t()`. На сайте без модуля `locale` перевода не
 будет, поэтому любую подпись можно передать данными — атрибутом `data-labels`
-(ключи: `toolbar`, `prev`, `next`, `zoomOut`, `zoomIn`, `fit`, `rotate`, `full`,
-`error`, `download`; битый JSON игнорируется, остаются дефолты):
+(ключи: `toolbar`, `prev`, `next`, `pageInput`, `zoomOut`, `zoomIn`, `fit`, `rotate`,
+`full`, `error`, `download`; битый JSON игнорируется, остаются дефолты):
 
 ```twig
 <div class="inline-pdf" data-pdf-url="{{ url }}"
@@ -67,11 +67,20 @@ $build['doc'] = [
 | `.inline-pdf[data-pdf-url]` | контейнер, который ищет behavior `Drupal.behaviors.inlinePdf` |
 | `.inline-pdf__loading` | серверный плейсхолдер; удаляется после первой страницы |
 | `.inline-pdf__error` | появляется при ошибке рендера, со ссылкой на скачивание |
-| `.inline-pdf__toolbar` | тулбар: `__group`, `__btn`, `__counter`, `__zoom` |
+| `.inline-pdf__toolbar` | тулбар: `__group`, `__btn`, `__counter`, `__pageinput`, `__zoom` |
 | `.inline-pdf__pages` / `.inline-pdf__page` | контейнер страниц и отдельная страница |
 
 CSS берёт цвета из переменных темы (`--acc`, `--line`, `--ink`, `--mut`, `--bg`, `--r`)
 с нейтральными фолбэками, поэтому в своей теме тулбар наследует акцентный цвет.
+
+Тулбар липкий (`position: sticky`) — на документе из 20+ страниц к нужной странице
+иначе не перейти, не прокрутив обратно наверх. Номер страницы — поле ввода: «15» +
+Enter прыгает на 15-ю. Если в теме есть липкая шапка, её высоту нужно отдать
+переменной, иначе тулбар уедет под шапку:
+
+```css
+:root { --inline-pdf-sticky-top: 56px; }
+```
 
 ## Ограничения
 

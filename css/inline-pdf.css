@@ -25,6 +25,9 @@
   position: relative;
   margin: 0 auto;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .15);
+  /* Переход к странице не должен заводить её под липкий тулбар (и под липкую
+     шапку темы, высота которой задаётся --inline-pdf-sticky-top). */
+  scroll-margin-top: calc(var(--inline-pdf-sticky-top, 0px) + 58px);
 }
 
 .inline-pdf__page canvas {
@@ -52,6 +55,14 @@
   background: var(--bg, #f4f6f9);
   border: 1px solid var(--line, #e3e7ee);
   border-radius: var(--r, 10px);
+  /* Липнет к верху окна, пока просмотрщик в зоне видимости: на 20+ страницах
+     иначе нечем перейти к нужной странице, не прокрутив обратно наверх.
+     --inline-pdf-sticky-top — высота липкой шапки темы, если она есть
+     (тема задаёт переменную сама). В контейнере с overflow:hidden sticky не
+     сработает и тулбар просто останется в потоке — деградация без поломки. */
+  position: sticky;
+  top: var(--inline-pdf-sticky-top, 0px);
+  z-index: 3;
 }
 
 .inline-pdf__group {
@@ -97,13 +108,41 @@
   font-variant-numeric: tabular-nums;
 }
 
-.inline-pdf__counter b {
-  color: var(--ink, #1b213a);
+.inline-pdf__counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
 }
 
-/* Полный экран: .inline-pdf становится корнем — свой фон и скролл, тулбар
-   липнет к верху. В обычном потоке sticky не применяется намеренно: у контейнера
-   темы может стоять overflow:hidden, и sticky там не работает. */
+/* Поле ввода номера страницы: ввод «15» + Enter прыгает на 15-ю. */
+.inline-pdf__pageinput {
+  width: 3.2em;
+  height: 26px;
+  padding: 0 4px;
+  text-align: center;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink, #1b213a);
+  background: #fff;
+  border: 1px solid var(--line, #e3e7ee);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+
+.inline-pdf__pageinput::-webkit-outer-spin-button,
+.inline-pdf__pageinput::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.inline-pdf__pageinput:focus {
+  outline: none;
+  border-color: var(--acc, #d32f2f);
+}
+
+/* Полный экран: .inline-pdf становится корнем — свой фон и скролл. */
 .inline-pdf:fullscreen {
   gap: 14px;
   padding: 12px;

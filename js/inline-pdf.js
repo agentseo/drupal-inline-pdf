@@ -244,8 +244,8 @@
    */
   function setCurrent(st, num) {
     st.current = num;
-    if (st.ui.pageNow) {
-      st.ui.pageNow.textContent = String(num);
+    if (st.ui.pageNow && document.activeElement !== st.ui.pageNow) {
+      st.ui.pageNow.value = String(num);
     }
   }
 
@@ -321,6 +321,7 @@
     toolbar: "Document view controls",
     prev: "Previous page",
     next: "Next page",
+    pageInput: "Page number",
     zoomOut: "Zoom out",
     zoomIn: "Zoom in",
     fit: "Fit width",
@@ -379,12 +380,43 @@
     var next = button("›", st.labels.next, function () {
       goToPage(st, st.current + 1, true);
     });
+    // Номер страницы — редактируемое поле: ввод «15» + Enter прыгает на 15-ю
+    // страницу. Только кнопки ‹ › на документе из 20+ страниц бесполезны.
     var counter = document.createElement("span");
     counter.className = "inline-pdf__counter";
-    var now = document.createElement("b");
-    now.textContent = "1";
+    var now = document.createElement("input");
+    now.className = "inline-pdf__pageinput";
+    now.type = "number";
+    now.min = "1";
+    now.max = String(st.pdf.numPages);
+    now.step = "1";
+    now.inputMode = "numeric";
+    now.value = "1";
+    now.title = st.labels.pageInput;
+    now.setAttribute("aria-label", st.labels.pageInput);
+    var commit = function () {
+      var num = parseInt(now.value, 10);
+      if (isNaN(num)) {
+        now.value = String(st.current);
+        return;
+      }
+      goToPage(st, num, true);
+      now.value = String(st.current);
+    };
+    now.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commit();
+        now.blur();
+      }
+    });
+    now.addEventListener("change", commit);
+    now.addEventListener("blur", commit);
+    now.addEventListener("focus", function () {
+      now.select();
+    });
     counter.appendChild(now);
-    counter.appendChild(document.createTextNode(" / " + st.pdf.numPages));
+    counter.appendChild(document.createTextNode("/ " + st.pdf.numPages));
     nav.appendChild(prev);
     nav.appendChild(counter);
     nav.appendChild(next);
