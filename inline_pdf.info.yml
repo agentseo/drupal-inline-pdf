@@ -2,6 +2,6 @@ name: Inline PDF
 type: module
 description: "Инлайн-просмотрщик PDF: постраничный рендер в canvas с выделяемым текстовым слоем и тулбаром (зум, страницы, поворот, полный экран). Self-hosted PDF.js, без iframe и без CDN."
 core_version_requirement: ^10 || ^11
-package: Custom
+package: Media
 dependencies:
   - drupal:file

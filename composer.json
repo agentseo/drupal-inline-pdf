@@ -1,0 +1,11 @@
+{
+    "name": "agentseo/inline_pdf",
+    "description": "Инлайн-просмотрщик PDF для Drupal 10/11: постраничный рендер в canvas с выделяемым текстовым слоем и тулбаром (зум, страницы, поворот, полный экран). Self-hosted PDF.js, без iframe и без CDN.",
+    "type": "drupal-module",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://github.com/agentseo/drupal-inline-pdf",
+    "require": {
+        "drupal/core": "^10 || ^11",
+        "drupal/file": "^10 || ^11"
+    }
+}

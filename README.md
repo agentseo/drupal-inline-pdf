@@ -10,6 +10,16 @@
 
 ## Установка
 
+Composer (VCS-репозиторий):
+
+```bash
+composer config repositories.drupal-inline-pdf vcs https://github.com/agentseo/drupal-inline-pdf
+composer require agentseo/inline_pdf:dev-main
+drush en inline_pdf
+```
+
+Или просто скопировать каталог модуля в `web/modules/custom/inline_pdf` и:
+
 ```bash
 drush en inline_pdf
 ```
@@ -89,6 +99,31 @@ Enter прыгает на 15-ю. Если в теме есть липкая ша
 - `requestFullscreen` поддержан не везде (iOS Safari для не-video) — там кнопка просто не срабатывает.
 - Расширение вендора — `.js`, а не `.mjs`: часть nginx-сборок отдаёт `.mjs` как
   `application/octet-stream`, и браузер отклоняет ES-модуль по strict MIME.
+
+## Большие сканы: Range-запросы и линеаризация
+
+Модуль запрашивает PDF с `disableAutoFetch` — PDF.js качает через HTTP Range только
+те диапазоны байт, что нужны видимым страницам. Два условия сервера:
+
+1. **Не сжимать PDF.** nginx по умолчанию иногда отдаёт `application/pdf` с
+   `Content-Encoding: gzip` — при любом не-identity кодировании PDF.js обязан
+   отключить Range-запросы и скачивает файл целиком. Для сканов gzip даёт ~5%,
+   а постраничную загрузку убивает полностью:
+
+   ```nginx
+   location ~* \.pdf$ { gzip off; }
+   ```
+
+2. **Линеаризованный PDF** («fast web view»): служебные таблицы первой страницы
+   в начале файла. Нелинеаризованный скан рендерится только после полной загрузки,
+   линеаризованный — после первых сотен килобайт:
+
+   ```bash
+   qpdf --linearize input.pdf output.pdf
+   # или python: pikepdf.open(src).save(dst, linearize=True)
+   ```
+
+Пока файл качается, плейсхолдер показывает прогресс («Загрузка 3,2 / 12,6 MB»).
 
 ## Почему не contrib
 
