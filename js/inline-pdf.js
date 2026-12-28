@@ -2,8 +2,8 @@
  * inline-pdf.js — постраничный рендер PDF в браузере (canvas + textLayer) с тулбаром.
  *
  * Для каждого контейнера `.inline-pdf[data-pdf-url]` грузим PDF через self-hosted
- * PDF.js и рендерим КАЖДУЮ страницу в <canvas>, поверх — textLayer (прозрачный
- * выделяемый/находимый Ctrl+F текст). Никакого iframe: документ живёт в DOM
+ * PDF.js и рисуем страницы рядом с экраном в <canvas>, поверх у всех страниц —
+ * textLayer (прозрачный выделяемый/находимый Ctrl+F текст). Никакого iframe: документ живёт в DOM
  * страницы, поиск браузера работает по нему, оформление наследует тему.
  *
  * Тулбар (свой, НЕ штатный viewer.html из дистрибутива PDF.js — тот требует iframe
@@ -67,54 +67,95 @@
    * @property {number} zoomIndex — индекс в ZOOM_STEPS
    * @property {number} rotation — 0 | 90 | 180 | 270
    * @property {number} current — текущая страница (1-based)
-   * @property {number} token — счётчик перерисовок (отмена устаревших)
-   * @property {Array} tasks — активные RenderTask (для cancel)
+   * @property {number} token — счётчик раскладок (отмена устаревших)
+   * @property {number} width — ширина, под которую сделана раскладка
+   * @property {Object} sizes — размеры прочитанных страниц без масштаба
+   * @property {Object} texts — прочитанный текст страниц
+   * @property {HTMLElement[]} pages — места страниц по номерам
+   * @property {Set<number>} near — страницы рядом с экраном
+   * @property {Map<number, Object>} drawn — нарисованные: canvas и RenderTask
+   * @property {Set<number>} failed — страницы, которые не удалось нарисовать
+   * @property {boolean} painting — идёт рисование
    * @property {Object} ui — ссылки на элементы тулбара
-   * @property {IntersectionObserver|null} observer
+   * @property {IntersectionObserver} observer — текущая страница
+   * @property {IntersectionObserver} nearby — страницы рядом с экраном
    */
 
   /**
-   * Масштаб «по ширине» для страницы с учётом поворота.
+   * Размер страницы на экране: масштаб «по ширине» × зум, с учётом поворота.
    *
-   * @param {Object} page — PDFPageProxy
    * @param {ViewerState} st
-   * @return {number}
+   * @param {number} num — номер страницы (1-based)
+   * @return {{scale: number, width: number, height: number}}
    */
-  function fitScale(page, st) {
-    var unscaled = page.getViewport({ scale: 1, rotation: st.rotation });
-    // Полезная ширина — реальная ширина контейнера страниц, а не окна: контейнер
-    // может быть ограничен max-width темы.
-    var avail = st.pagesEl.clientWidth || 800;
-    return Math.min(MAX_FIT_SCALE, avail / unscaled.width);
+  function pageBox(st, num) {
+    // Пока страница не прочитана, она считается такой же, как первая.
+    var size = st.sizes[num] || st.sizes[1];
+    var turned = st.rotation % 180 !== 0;
+    var w = turned ? size.height : size.width;
+    var h = turned ? size.width : size.height;
+    var scale = Math.min(
+      MAX_ABS_SCALE,
+      Math.min(MAX_FIT_SCALE, st.width / w) * ZOOM_STEPS[st.zoomIndex]
+    );
+    return {
+      scale: scale,
+      width: Math.floor(w * scale),
+      height: Math.floor(h * scale),
+    };
   }
 
   /**
-   * Отрендерить одну страницу: canvas (с учётом devicePixelRatio) + textLayer.
+   * Прочитать страницу и запомнить её размер.
    *
    * @param {ViewerState} st
-   * @param {number} pageNum — номер страницы (1-based)
-   * @param {number} token — токен перерисовки, с которым начат рендер
+   * @param {number} num
+   * @return {Promise<Object>} PDFPageProxy
    */
-  async function renderPage(st, pageNum, token) {
-    var page = await st.pdf.getPage(pageNum);
-    if (token !== st.token) {
+  async function readPage(st, num) {
+    var page = await st.pdf.getPage(num);
+    if (!st.sizes[num]) {
+      var view = page.getViewport({ scale: 1, rotation: 0 });
+      st.sizes[num] = { width: view.width, height: view.height };
+    }
+    return page;
+  }
+
+  /**
+   * Подогнать место страницы под её размер.
+   *
+   * @param {ViewerState} st
+   * @param {number} num
+   */
+  function fitPage(st, num) {
+    var box = pageBox(st, num);
+    var el = st.pages[num];
+    if (el.style.width !== box.width + "px") {
+      el.style.width = box.width + "px";
+    }
+    if (el.style.height !== box.height + "px") {
+      el.style.height = box.height + "px";
+    }
+  }
+
+  /**
+   * Нарисовать страницу на canvas.
+   *
+   * @param {ViewerState} st
+   * @param {number} num
+   * @param {number} token — раскладка, для которой начат рендер
+   */
+  async function drawPage(st, num, token) {
+    var page = await readPage(st, num);
+    if (token !== st.token || !st.near.has(num)) {
       return;
     }
-
-    var scale = Math.min(
-      MAX_ABS_SCALE,
-      fitScale(page, st) * ZOOM_STEPS[st.zoomIndex]
-    );
-    var viewport = page.getViewport({ scale: scale, rotation: st.rotation });
-
+    fitPage(st, num);
+    var viewport = page.getViewport({
+      scale: pageBox(st, num).scale,
+      rotation: st.rotation,
+    });
     var dpr = window.devicePixelRatio || 1;
-
-    var pageEl = document.createElement("div");
-    pageEl.className = "inline-pdf__page";
-    pageEl.dataset.page = String(pageNum);
-    pageEl.style.width = Math.floor(viewport.width) + "px";
-    pageEl.style.height = Math.floor(viewport.height) + "px";
-
     var canvas = document.createElement("canvas");
     canvas.width = Math.floor(viewport.width * dpr);
     canvas.height = Math.floor(viewport.height * dpr);
@@ -122,96 +163,164 @@
     canvas.style.height = Math.floor(viewport.height) + "px";
     var ctx = canvas.getContext("2d");
     ctx.scale(dpr, dpr);
-    pageEl.appendChild(canvas);
-
-    // textLayer — прозрачный выделяемый текст поверх canvas.
-    var textLayerDiv = document.createElement("div");
-    textLayerDiv.className = "textLayer";
-    // PDF.js v4 textLayer требует CSS-переменную масштаба.
-    textLayerDiv.style.setProperty("--scale-factor", viewport.scale);
-    pageEl.appendChild(textLayerDiv);
-
-    st.pagesEl.appendChild(pageEl);
-    if (st.observer) {
-      st.observer.observe(pageEl);
-    }
 
     var task = page.render({ canvasContext: ctx, viewport: viewport });
-    st.tasks.push(task);
+    st.drawn.set(num, { canvas: canvas, task: task });
+    st.pages[num].prepend(canvas);
     try {
       await task.promise;
     } catch (err) {
-      // RenderingCancelledException при смене зума/поворота — ожидаемо.
+      // Отмена при смене раскладки или уходе страницы с экрана — ожидаема.
       if (!err || err.name !== "RenderingCancelledException") {
         throw err;
       }
-      return;
-    } finally {
-      var i = st.tasks.indexOf(task);
-      if (i !== -1) {
-        st.tasks.splice(i, 1);
-      }
-    }
-    if (token !== st.token) {
-      return;
-    }
-
-    // textLayer: v4 API — new lib.TextLayer({...}).render().
-    // Fallback на старый renderTextLayer, если в вендоре его нет.
-    var textContent = await page.getTextContent();
-    if (token !== st.token) {
-      return;
-    }
-    if (typeof st.lib.TextLayer === "function") {
-      await new st.lib.TextLayer({
-        textContentSource: textContent,
-        container: textLayerDiv,
-        viewport: viewport,
-      }).render();
-    } else if (typeof st.lib.renderTextLayer === "function") {
-      await st.lib.renderTextLayer({
-        textContentSource: textContent,
-        container: textLayerDiv,
-        viewport: viewport,
-      }).promise;
     }
   }
 
   /**
-   * Перерисовать весь документ (смена зума/поворота/ресайз). Устаревшие рендеры
-   * отменяются токеном + task.cancel().
+   * Убрать canvas страницы и сразу отдать его память.
    *
    * @param {ViewerState} st
-   * @param {number} [keepPage] — страница, к которой вернуть скролл
+   * @param {number} num
    */
-  async function rerender(st, keepPage) {
-    st.token++;
-    var token = st.token;
-
-    st.tasks.forEach(function (t) {
-      try {
-        t.cancel();
-      } catch (e) {
-        // Отмена уже завершённого таска — не ошибка.
-      }
-    });
-    st.tasks.length = 0;
-
-    if (st.observer) {
-      st.observer.disconnect();
+  function releasePage(st, num) {
+    var item = st.drawn.get(num);
+    if (!item) {
+      return;
     }
-    st.pagesEl.textContent = "";
+    st.drawn.delete(num);
+    item.task.cancel();
+    item.canvas.remove();
+    item.canvas.width = 0;
+    item.canvas.height = 0;
+  }
 
-    for (var n = 1; n <= st.pdf.numPages; n++) {
-      await renderPage(st, n, token);
+  /**
+   * Рисовать по одной странице рядом с экраном, ближайшие к текущей — первыми.
+   *
+   * @param {ViewerState} st
+   */
+  async function paint(st) {
+    if (st.painting) {
+      return;
+    }
+    st.painting = true;
+    for (;;) {
+      var queue = Array.from(st.near).filter(function (num) {
+        return !st.drawn.has(num) && !st.failed.has(num);
+      });
+      if (!queue.length) {
+        break;
+      }
+      queue.sort(function (a, b) {
+        return Math.abs(a - st.current) - Math.abs(b - st.current);
+      });
+      try {
+        await drawPage(st, queue[0], st.token);
+      } catch (err) {
+        st.failed.add(queue[0]);
+        if (window.console && console.error) {
+          console.error("[inlinePdf] page " + queue[0] + " failed:", err);
+        }
+      }
+    }
+    st.painting = false;
+  }
+
+  /**
+   * Текстовый слой всех страниц: по нему ищет браузер (Ctrl+F).
+   *
+   * @param {ViewerState} st
+   * @param {number} token
+   */
+  async function fillText(st, token) {
+    for (var num = 1; num <= st.pdf.numPages; num++) {
+      // Пауза между страницами: прокрутка и рисование важнее.
+      await new Promise(function (resolve) {
+        window.setTimeout(resolve, st.painting ? 60 : 0);
+      });
+      var page = await readPage(st, num);
+      if (token !== st.token) {
+        return;
+      }
+      fitPage(st, num);
+      if (!st.texts[num]) {
+        st.texts[num] = await page.getTextContent();
+        if (token !== st.token) {
+          return;
+        }
+      }
+      var viewport = page.getViewport({
+        scale: pageBox(st, num).scale,
+        rotation: st.rotation,
+      });
+      var layer = document.createElement("div");
+      layer.className = "textLayer";
+      // PDF.js v4 textLayer требует CSS-переменную масштаба.
+      layer.style.setProperty("--scale-factor", viewport.scale);
+      st.pages[num].appendChild(layer);
+      var options = {
+        textContentSource: st.texts[num],
+        container: layer,
+        viewport: viewport,
+      };
+      // v4 API; старый renderTextLayer — если в вендоре нового нет.
+      if (typeof st.lib.TextLayer === "function") {
+        await new st.lib.TextLayer(options).render();
+      } else if (typeof st.lib.renderTextLayer === "function") {
+        await st.lib.renderTextLayer(options).promise;
+      }
       if (token !== st.token) {
         return;
       }
     }
+  }
 
+  /**
+   * Разложить страницы заново (первый показ, зум, поворот, ширина): места под
+   * все страницы сразу, рисуются только те, что рядом с экраном.
+   *
+   * @param {ViewerState} st
+   * @param {number} [keepPage] — страница, к которой вернуть скролл
+   */
+  function rerender(st, keepPage) {
+    st.token++;
+    st.observer.disconnect();
+    st.nearby.disconnect();
+    st.near.clear();
+    st.failed.clear();
+    Array.from(st.drawn.keys()).forEach(function (num) {
+      releasePage(st, num);
+    });
+
+    // Тема может отдать увеличенному документу больше места.
+    st.root.classList.toggle("inline-pdf--zoomed", st.zoomIndex > FIT_INDEX);
+    // Полезная ширина — ширина контейнера страниц: тема может её ограничить.
+    st.width = st.pagesEl.clientWidth || st.width || 800;
+    st.pages = [];
+    var list = document.createDocumentFragment();
+    for (var num = 1; num <= st.pdf.numPages; num++) {
+      var el = document.createElement("div");
+      el.className = "inline-pdf__page";
+      el.dataset.page = String(num);
+      st.pages[num] = el;
+      fitPage(st, num);
+      list.appendChild(el);
+    }
+    st.pagesEl.replaceChildren(list);
     if (keepPage) {
       goToPage(st, keepPage, false);
     }
+    st.pages.forEach(function (el) {
+      st.observer.observe(el);
+      st.nearby.observe(el);
+    });
+    fillText(st, st.token).catch(function (err) {
+      // Без текстового слоя документ всё равно читается.
+      if (window.console && console.error) {
+        console.error("[inlinePdf] text layer failed:", err);
+      }
+    });
   }
 
   /**
@@ -501,9 +610,6 @@
    * @param {ViewerState} st
    */
   function watchCurrentPage(st) {
-    if (typeof IntersectionObserver !== "function") {
-      return;
-    }
     st.observer = new IntersectionObserver(
       function (entries) {
         entries.forEach(function (e) {
@@ -518,22 +624,48 @@
   }
 
   /**
+   * Рисовать страницы в пределах полутора экранов, дальние — освобождать.
+   *
+   * @param {ViewerState} st
+   */
+  function watchNearby(st) {
+    st.nearby = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (e) {
+          var num = parseInt(e.target.dataset.page, 10);
+          // Запись о странице прежней раскладки.
+          if (st.pages[num] !== e.target) {
+            return;
+          }
+          if (e.isIntersecting) {
+            st.near.add(num);
+          } else {
+            st.near.delete(num);
+            releasePage(st, num);
+          }
+        });
+        paint(st);
+      },
+      { rootMargin: "150% 0px 150% 0px", threshold: 0 }
+    );
+  }
+
+  /**
    * Пересчёт масштаба при изменении ширины контейнера (debounce 250 мс).
+   *
+   * Скрытый контейнер (вкладка) имеет нулевую ширину: раскладка остаётся.
    *
    * @param {ViewerState} st
    */
   function watchResize(st) {
     var timer = null;
-    var lastWidth = st.pagesEl.clientWidth;
     window.addEventListener("resize", function () {
-      var width = st.pagesEl.clientWidth;
-      if (width === lastWidth) {
-        return;
-      }
-      lastWidth = width;
       window.clearTimeout(timer);
       timer = window.setTimeout(function () {
-        rerender(st, st.current);
+        var width = st.pagesEl.clientWidth;
+        if (width && width !== st.width) {
+          rerender(st, st.current);
+        }
       }, 250);
     });
   }
@@ -570,23 +702,28 @@
         rotation: 0,
         current: 1,
         token: 0,
-        tasks: [],
+        width: 0,
+        sizes: {},
+        texts: {},
+        pages: [],
+        near: new Set(),
+        drawn: new Map(),
+        failed: new Set(),
+        painting: false,
         ui: {},
         observer: null,
+        nearby: null,
         labels: labels,
       };
 
+      await readPage(st, 1);
       watchCurrentPage(st);
+      watchNearby(st);
       buildToolbar(st);
       watchResize(st);
-
-      for (var n = 1; n <= pdf.numPages; n++) {
-        await renderPage(st, n, st.token);
-        // Убрать индикатор после первой отрисованной страницы.
-        if (loading) {
-          loading.remove();
-          loading = null;
-        }
+      rerender(st);
+      if (loading) {
+        loading.remove();
       }
     } catch (err) {
       // НЕ молча падать — показать сообщение с ссылкой на скачивание файла.

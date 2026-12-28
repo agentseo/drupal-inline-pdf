@@ -8,7 +8,7 @@
 # application/octet-stream, и браузер отклоняет ES-module по strict MIME.
 # Содержимое — легаси-ES-module-бандлы PDF.js 4.10.38 (переименованы из .mjs).
 viewer:
-  version: 1.0.1
+  version: 1.1.0
   css:
     component:
       css/inline-pdf.css: {}
